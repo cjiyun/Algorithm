@@ -35,9 +35,8 @@ function getCommitMessage() {
   return run(`git show -s --format=%B ${sha}`);
 }
 
-function getCommitDate() {
-  return run(`git show -s --format=%cI ${sha}`).slice(0, 10);
-}
+const getCommitTimestamp = () =>
+  run(`git show -s --format=%cI ${sha}`);
 
 function getChangedFiles() {
   const output = run(
@@ -175,6 +174,7 @@ function getLanguage(filePath = "") {
     kt: "Kotlin",
     swift: "Swift",
     sql: "SQL",
+    txt: "SQL",
   };
 
   return languageMap[ext] || ext || "Unknown";
@@ -203,6 +203,7 @@ function isSolutionFile(filePath) {
     "kt",
     "swift",
     "sql",
+    "txt",
   ].includes(ext);
 }
 
@@ -328,6 +329,13 @@ function getMultiSelectNames(property) {
     .filter(Boolean) || [];
 }
 
+const mergeLanguages = (...languageGroups) => {
+  const languages = [...new Set(languageGroups.flat().filter(Boolean))];
+  const knownLanguages = languages.filter(language => language !== "Unknown");
+
+  return knownLanguages.length > 0 ? knownLanguages : languages;
+};
+
 function createUrl(url) {
   return {
     url: url || null,
@@ -352,7 +360,7 @@ function buildProperties(info, commitInfo) {
 
   const properties = {
     문제명: createTitle(title),
-    날짜: { date: { start: commitInfo.date } },
+    날짜: { date: { start: commitInfo.timestamp || commitInfo.date } },
     난이도: createSelect(difficulty),
     "문제 번호": createRichText(info.problemNumber),
     언어: createMultiSelect([language]),
@@ -659,7 +667,8 @@ async function main() {
   const commitMessage = getCommitMessage();
   const commitInfo = parseCommitMessage(commitMessage);
   commitInfo.sha = sha;
-  commitInfo.date = getCommitDate();
+  commitInfo.timestamp = getCommitTimestamp();
+  commitInfo.date = commitInfo.timestamp.slice(0, 10);
   const changedFiles = getChangedFiles();
 
   console.log("Commit message:", commitMessage);
@@ -724,22 +733,28 @@ async function main() {
         properties["문제 링크"] = createUrl(getProblemUrl(info));
       }
 
-      if (
-        commitInfo.language &&
-        !currentLanguages.includes(commitInfo.language)
-      ) {
-        properties.언어 = createMultiSelect([
-          ...currentLanguages,
-          commitInfo.language,
-        ]);
+      const mergedLanguages = mergeLanguages(
+        currentLanguages,
+        [commitInfo.language],
+      );
+      const languagesChanged =
+        mergedLanguages.length !== currentLanguages.length ||
+        mergedLanguages.some(
+          language => !currentLanguages.includes(language),
+        );
+
+      if (languagesChanged) {
+        properties.언어 = createMultiSelect(mergedLanguages);
       }
 
       if (
         commitResult.added &&
         commitResult.latest &&
-        commitInfo.date >= currentDate
+        commitInfo.timestamp >= currentDate
       ) {
-        properties.날짜 = { date: { start: commitInfo.date } };
+        properties.날짜 = {
+          date: { start: commitInfo.timestamp },
+        };
       }
 
       if (Object.keys(properties).length > 0) {
