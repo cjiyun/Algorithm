@@ -33,6 +33,7 @@ const SOLUTION_EXTENSIONS = [
   ".kt",
   ".swift",
   ".sql",
+  ".txt",
 ];
 
 function run(command) {
@@ -147,6 +148,7 @@ function getLanguage(filePath = "") {
     ".kt": "Kotlin",
     ".swift": "Swift",
     ".sql": "SQL",
+    ".txt": "SQL",
   };
 
   return languageMap[ext] || "Unknown";
@@ -235,11 +237,18 @@ function getMultiSelectNames(property) {
     .filter(Boolean) || [];
 }
 
+const mergeLanguages = (...languageGroups) => {
+  const languages = [...new Set(languageGroups.flat().filter(Boolean))];
+  const knownLanguages = languages.filter(language => language !== "Unknown");
+
+  return knownLanguages.length > 0 ? knownLanguages : languages;
+};
+
 function getEntryLanguages(entry) {
-  return [...new Set([
-    ...entry.commits.map(commit => commit.language),
-    entry.language,
-  ].filter(Boolean))];
+  return mergeLanguages(
+    entry.commits.map(commit => commit.language),
+    [entry.language],
+  );
 }
 
 function createUrl(url) {
@@ -254,7 +263,7 @@ const COMMIT_TABLE_HEADER = [...LEGACY_COMMIT_TABLE_HEADER, "언어"];
 function buildProperties(info) {
   const properties = {
     문제명: createTitle(info.title),
-    날짜: { date: { start: info.date } },
+    날짜: { date: { start: info.timestamp || info.date } },
     난이도: createSelect(info.difficulty),
     "문제 번호": createRichText(info.problemNumber),
     언어: createMultiSelect(getEntryLanguages(info)),
@@ -304,6 +313,7 @@ function addCommitInfos(entries) {
       if (changedSolution) latestSolutionByEntry.set(entry, changedSolution);
       const solutionFile = latestSolutionByEntry.get(entry) || entry.solutionFile;
       entry.commits.unshift({
+        timestamp,
         date: timestamp.slice(0, 10),
         time: commitInfo.time,
         memory: commitInfo.memory,
@@ -389,6 +399,7 @@ function findProblemEntries(targetProblemNumber) {
           problemDir,
           solutionFile,
           language: getLanguage(solutionFile),
+          timestamp: "",
           date: "",
           time: "",
           memory: "",
@@ -404,6 +415,7 @@ function findProblemEntries(targetProblemNumber) {
   for (const entry of entries) {
     const latestCommit = entry.commits[0] || {};
     entry.language = latestCommit.language || entry.language;
+    entry.timestamp = latestCommit.timestamp || "";
     entry.date = latestCommit.date || "";
     entry.time = latestCommit.time || "";
     entry.memory = latestCommit.memory || "";
@@ -700,16 +712,23 @@ async function main() {
           page.properties?.언어,
         );
         const entryLanguages = getEntryLanguages(entry);
-        const mergedLanguages = [...new Set([
-          ...currentLanguages,
-          ...entryLanguages,
-        ])];
+        const mergedLanguages = mergeLanguages(
+          currentLanguages,
+          entryLanguages,
+        );
         const properties = {};
 
-        if (entry.date && currentDate !== entry.date) {
-          properties.날짜 = { date: { start: entry.date } };
+        const latestTimestamp = entry.timestamp || entry.date;
+        const languagesChanged =
+          mergedLanguages.length !== currentLanguages.length ||
+          mergedLanguages.some(
+            language => !currentLanguages.includes(language),
+          );
+
+        if (latestTimestamp && currentDate !== latestTimestamp) {
+          properties.날짜 = { date: { start: latestTimestamp } };
         }
-        if (mergedLanguages.length !== currentLanguages.length) {
+        if (languagesChanged) {
           properties.언어 = createMultiSelect(mergedLanguages);
         }
         if (Object.keys(properties).length > 0) {
